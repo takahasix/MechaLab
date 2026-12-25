@@ -15,3 +15,10 @@
 !/test_public.py
 patch_*.py
 test_exe_tmp.py
+!/web/
+!/web/spectator.js
+!/web/template.html
+!/web/build.cjs
+!/web/package.json
+!/web/package-lock.json
+!/web/THREE-LICENSE.txt
