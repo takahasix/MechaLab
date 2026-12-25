@@ -32,3 +32,20 @@ Run online_player.py --name YourName (or MechaLab.exe in the Windows release). F
 
 ## Browser graphics
 The spectator uses Three.js/WebGL with PBR materials, hemisphere and directional lighting, shadow maps, screen-space ambient occlusion (SSAO), and interpolation of the sampled joint coordinates. Orbit/zoom, auto-follow, AO and shadow toggles run entirely in the browser. The display geometry is a stylized rendering of recorded joint positions, not a second physics simulation. Rebuild the single self-contained page: cd web; npm ci; node build.cjs. Three.js license: web/THREE-LICENSE.txt.
+
+
+## Join with your coding AI
+
+Give the AI this repository and ask it to read [AGENTS.md](AGENTS.md), improve a policy locally, then enter a match. You do not need to host a public service. Run these commands in a Python 3.13 environment:
+
+```sh
+git clone https://github.com/takahasix/MechaLab.git
+cd MechaLab
+python -m pip install -r requirements.txt
+python practice_policy.py --policy example_policy.py --matches 5 --replay practice.json
+python online_player.py --name MyRobot --policy example_policy.py --headless
+```
+
+The practice command uses the same simulator, starting configuration, 100 ms input lead and control limits as online play. It evaluates locally against the built-in controller. Open the arena page and choose **Open local replay** to watch practice.json without uploading it. The public relay archives only agreed rated matches. Training progress and live practice broadcasting are not yet implemented; the proposed opt-in spectator telemetry is separate from rated results.
+
+**Important:** do not modify official arena physics, starting state or protocol when entering a rated match. The online gait defaults are pinned independently of your local training file. Your own learned policy can return 12 joint torques; train on your own machine. The relay never runs your Python or model.

@@ -61,7 +61,7 @@ function createRobot(color,glow) {
  let eye=mesh(new RoundedBoxGeometry(.024,.035,.15,2,.01),light,body);eye.position.set(.425,.09,0);
  for (const side of [-1,1]) {let shoulder=mesh(new RoundedBoxGeometry(.42,.07,.045,2,.012),dark,body);shoulder.position.set(0,.025,.17*side);}
  const legs=Array.from({length:4},()=>({hip:sphere(.065,armor),knee:sphere(.049,dark),foot:sphere(.055,dark),upper:beam(.045,alloy),lower:beam(.034,armor),hipLink:beam(.043,dark)}));
- return {body,legs};
+ return {body,legs,materials:[alloy,dark,armor,light],colors:[alloy,dark,armor,light].map(m=>[m.color.clone(),m.emissive.clone()])};
 }
 const robots=[createRobot(0x1ea7e7,0x66e6ff),createRobot(0xf07b37,0xffbd72)];
 function pose(r,bot) {
@@ -73,7 +73,7 @@ function pose(r,bot) {
  if(forward.lengthSq()>0.1&&vertical.lengthSq()>0.1)bot.body.quaternion.setFromRotationMatrix(basis.makeBasis(forward,vertical,side));
  for(let k=0;k<4;k++){const j=1+4*k,l=bot.legs[k];l.hip.position.copy(p[j]);l.knee.position.copy(p[j+2]);l.foot.position.copy(p[j+3]);segment(l.hipLink,p[0],p[j]);segment(l.upper,p[j+1],p[j+2]);segment(l.lower,p[j+2],p[j+3]);}
 }
-let current=null,live=false,frames=[],playing=true,baseTime=0,idx=0,token=0,liveClock=0,liveTime=0,follow=true,displayFrame=null;
+let current=null,live=false,frames=[],playing=true,baseTime=0,idx=0,token=0,liveClock=0,liveTime=0,follow=true,displayFrame=null,finalScore=null,resultShown=false,finishedAt=null,matchNames=['BLUE','ORANGE'];
 function lerp(a,b,t){return a+(b-a)*t}
 function interpolated(t) {
  if(!frames.length)return null;
@@ -100,31 +100,105 @@ function show(f){
    offset.setLength(lerp(offset.length(),desired,.035));camera.position.copy(controls.target).add(offset);
  }
 }
-const resetCamera=()=>{if(fallback)return;controls.target.set(0,.35,0);camera.position.set(6,5.0,7);if(displayFrame){const p=convert(displayFrame.robots[0][0]).add(convert(displayFrame.robots[1][0])).multiplyScalar(.5);p.y=0;camera.position.add(p);controls.target.add(p);}controls.update();};
+const resetCamera=()=>{if(fallback||resultShown)return;controls.target.set(0,.35,0);camera.position.set(6,5.0,7);if(displayFrame){const p=convert(displayFrame.robots[0][0]).add(convert(displayFrame.robots[1][0])).multiplyScalar(.5);p.y=0;camera.position.add(p);controls.target.add(p);}controls.update();};
 $("camera").onclick=resetCamera;if(controls)controls.addEventListener("start",()=>{follow=false;$("follow").textContent="追従 OFF"});$("follow").onclick=()=>{follow=!follow;$("follow").textContent=follow?"追従 ON":"追従 OFF"};
 $("ao").onclick=()=>{if(fallback)return;useAO=!useAO;ao.enabled=useAO;$("ao").textContent=useAO?"AO ON":"AO OFF";};
 $("shadows").onclick=()=>{if(fallback)return;renderer.shadowMap.enabled=!renderer.shadowMap.enabled;sun.castShadow=renderer.shadowMap.enabled;$("shadows").textContent=sun.castShadow?"影 ON":"影 OFF"};
+function shade(i,factor){
+ const bot=robots[i];bot.materials.forEach((m,j)=>{m.color.copy(bot.colors[j][0]).multiplyScalar(factor);m.emissive.copy(bot.colors[j][1]).multiplyScalar(factor);});
+}
+function clearResult(){
+ resultShown=false;finishedAt=null;$("result").hidden=true;marker.visible=true;
+ shade(0,1);shade(1,1);if(controls)controls.enabled=true;
+}
+function finishResult(){
+ if(resultShown||live||!finalScore||!frames.length)return;
+ resultShown=true;playing=false;
+ const score=finalScore,winner=score[0]===score[1]?-1:score[0]>score[1]?0:1;
+ $("score-blue").textContent=score[0];$("score-orange").textContent=score[1];
+ $("result-head").textContent=winner<0?"DRAW":matchNames[winner]+" WINS";
+ for(let i=0;i<2;i++){
+  const el=$("result-"+i),won=winner===i;el.classList.toggle("loser",winner>=0&&!won);
+  el.querySelector(".result-name").textContent=matchNames[i];
+  el.querySelector(".result-outcome").textContent=winner<0?"DRAW":won?"WIN":"LOSE";
+  el.querySelector(".result-score").textContent=score[i];
+ }
+ $("result").hidden=false;$("status").textContent=current==="local-practice"?"FINAL · PRACTICE":"FINAL";$("pause").textContent="Replay";
+ if(fallback)return;
+ marker.visible=false;controls.enabled=false;
+ // Present the actual robot model in an upright opening pose, separate from match physics.
+ const neutral=frames[0];for(let i=0;i<2;i++){
+  const r=neutral.robots[i],origin=r[0],dx=r[1][0]+r[5][0]-r[9][0]-r[13][0],dy=r[1][1]+r[5][1]-r[9][1]-r[13][1];
+  const angle=(i===0?-.32:-Math.PI+.32)-Math.atan2(dy,dx),c=Math.cos(angle),s=Math.sin(angle);
+  const center=i===0?-.78:.78;
+  pose(r.map(v=>{const x=v[0]-origin[0],y=v[1]-origin[1];return [center+c*x-s*y,s*x+c*y,v[2]]}),robots[i]);
+  shade(i,winner>=0&&i!==winner?.22:1);
+ }
+ controls.target.set(0,.29,0);
+ camera.position.set(0,1.13,Math.max(2.4,2.8/camera.aspect*1.65));
+ camera.lookAt(controls.target);controls.update();
+}
 async function refresh(){
  try {const a=await(await fetch("api/arena",{cache:"no-store"})).json();
- for(const key of ["live","past"]){const box=$(key);box.replaceChildren();if(!a[key].length)box.textContent="まだ試合がありません";a[key].forEach(m=>{const b=document.createElement("button");b.className="match";b.textContent=m.players.join(" vs ")+"  "+m.score.join(":")+(m.rating?"  Elo "+m.rating:"");b.onclick=()=>select(m);box.append(b);});}
+ for(const key of ["live","past"]){const box=$(key);box.replaceChildren();if(!a[key].length)box.textContent="まだ試合がありません";a[key].forEach(m=>{const b=document.createElement("button");b.className="match";b.textContent=m.players.join(" vs ")+"  "+m.score.join(":")+(m.rating?"  Elo "+m.rating:"");b.onclick=()=>select({...m,live:key==="live"});box.append(b);});}
  const r=$("rank");r.replaceChildren();a.ranking.forEach(p=>{const tr=document.createElement("tr");[p.name,p.rating,p.games].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.append(td);});r.append(tr);});
- if(!current&&(a.live.length||a.past.length))select(a.live[0]||a.past[0]);
+ if(!current&&(a.live.length||a.past.length))select(a.live.length?{...a.live[0],live:true}:a.past[0]);
  }catch(e){$("status").textContent="サーバー接続待ち";}
 }
-async function select(m){current=m.id;frames=[];idx=0;baseTime=performance.now();playing=true;live=false;token++;$("title").textContent=m.players.join(" vs ");$("blue-name").textContent=m.players[0];$("orange-name").textContent=m.players[1];await load(token);resetCamera();}
+async function select(m){
+ clearResult();current=m.id;frames=[];idx=0;baseTime=performance.now();playing=true;live=Boolean(m.live);finalScore=null;displayFrame=null;token++;matchNames=m.players;
+ $("title").textContent=m.players.join(" vs ");$("blue-name").textContent=m.players[0];$("orange-name").textContent=m.players[1];$("score-blue").textContent=0;$("score-orange").textContent=0;$("pause").textContent="Pause";
+ await load(token);resetCamera();
+}
 async function load(t){
- if(!current)return;try{const a=await(await fetch("api/match/"+current,{cache:"no-store"})).json();if(t!==token)return;
- const wasLive=live;live=a.live;frames=a.frames;idx=0;
- if(live){liveClock=performance.now();liveTime=Math.max(0,(frames.at(-1)?.t||0)-.2);$("status").textContent="LIVE";}
- else{$("status").textContent="REPLAY";baseTime=performance.now();if(wasLive)playing=true;}
- }catch(e){$("status").textContent="観戦データ取得中";}
+ if(!current)return;
+ try{
+  const response=await fetch("api/match/"+current,{cache:"no-store"});
+  if(!response.ok)throw new Error("HTTP "+response.status);
+  const a=await response.json();if(t!==token)return;
+  const wasLive=live,oldTime=displayFrame?.t;live=a.live;frames=a.frames;idx=0;
+  if(live){liveClock=performance.now();liveTime=Math.max(oldTime||0,(frames.at(-1)?.t||0)-.2);$("status").textContent="LIVE";}
+  else{
+   finalScore=a.score||frames.at(-1)?.score||null;
+   // Do not rewind when a live match is archived. Finish the short buffered tail.
+   baseTime=performance.now()-(wasLive?(oldTime||0)*1000:0);
+   if(wasLive){playing=true;$("pause").textContent="Pause";}
+   $("status").textContent="REPLAY";
+  }
+ }catch(e){if(t===token)$("status").textContent=live?"Waiting for final result":"Replay unavailable";}
  if(live&&t===token)setTimeout(()=>load(t),100);
 }
-$("pause").onclick=()=>{playing=!playing;baseTime=performance.now()-(displayFrame?.t||0)*1000;$("pause").textContent=playing?"一時停止":"再開";};
-$("restart").onclick=()=>{idx=0;baseTime=performance.now();playing=true;$("pause").textContent="一時停止"};
+$("local-replay").onchange=async event=>{
+ const file=event.target.files?.[0];event.target.value="";if(!file)return;
+ try{
+  if(file.size>30_000_000)throw new Error("File exceeds 30 MB");
+  const a=JSON.parse(await file.text());
+  const vec=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=100);
+  const points=v=>Array.isArray(v)&&v.length===2&&v.every(x=>Number.isInteger(x)&&x>=0&&x<=10000);
+  if(!Array.isArray(a.frames)||!a.frames.length||a.frames.length>6000||!points(a.score)||!a.frames.every((f,i)=>Number.isFinite(f.t)&&f.t>=0&&f.t<=600&&(!i||f.t>=a.frames[i-1].t)&&points(f.score)&&vec(f.flag,2)&&Array.isArray(f.robots)&&f.robots.length===2&&f.robots.every(r=>Array.isArray(r)&&r.length===17&&r.every(v=>vec(v,3)))))throw new Error("Invalid replay format");
+  token++;clearResult();current="local-practice";live=false;frames=a.frames;finalScore=a.score;idx=0;displayFrame=null;playing=true;baseTime=performance.now();
+  matchNames=Array.isArray(a.players)&&a.players.length===2?a.players.map(x=>String(x).slice(0,40)):["Local policy","Opponent"];
+  $("title").textContent="PRACTICE (local) — "+matchNames.join(" vs ");$("blue-name").textContent=matchNames[0];$("orange-name").textContent=matchNames[1];$("status").textContent="PRACTICE · LOCAL ONLY";$("pause").textContent="Pause";resetCamera();
+ }catch(e){$("status").textContent="Local replay: "+e.message;}
+};
+function restart(){
+ if(live)return;clearResult();idx=0;baseTime=performance.now();playing=true;displayFrame=null;resetCamera();$("pause").textContent="Pause";$("status").textContent=current==="local-practice"?"PRACTICE · LOCAL ONLY":"REPLAY";
+}
+$("pause").onclick=()=>{if(resultShown){restart();return;}playing=!playing;baseTime=performance.now()-(displayFrame?.t||0)*1000;$("pause").textContent=playing?"Pause":"Resume";};
+$("restart").onclick=restart;
 function animate(now){
- if(frames.length&&playing){const t=live?Math.min(frames.at(-1).t,liveTime+(now-liveClock)/1000):(now-baseTime)/1000;show(interpolated(t));}
- if(!fallback){controls.update();try{composer.render();}catch(e){console.warn("AO fallback",e);ao.enabled=false;renderer.render(scene,camera);$("graphics").textContent="WEBGL · SHADOWS";}}
+ if(frames.length&&playing){
+  const last=frames.at(-1);
+  const t=live?Math.min(last.t,liveTime+(now-liveClock)/1000):(now-baseTime)/1000;
+  const f=interpolated(Math.min(t,last.t));
+  if(!live&&t>=last.t){
+   // Apply the authoritative score before the final screen, including a point on the last tick.
+   show({...last,score:finalScore||last.score});
+   if(finishedAt===null)finishedAt=now;
+   if(now-finishedAt>=650)finishResult();
+  }else {finishedAt=null;show(f);}
+ }
+ if(!fallback){controls.update();try{composer.render();}catch(e){console.warn("AO fallback",e);ao.enabled=false;renderer.render(scene,camera);$("graphics").textContent="WEBGL • SHADOWS";}}
  requestAnimationFrame(animate);
 }
 refresh();setInterval(refresh,3000);requestAnimationFrame(animate);

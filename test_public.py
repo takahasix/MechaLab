@@ -20,7 +20,7 @@ async def main():
                 while any(p.poll() is None for p in players):await asyncio.sleep(1)
                 assert all(p.returncode==0 for p in players)
                 a=await(await s.get(url+"api/arena")).json();assert len(a["past"])==1 and len(a["ranking"])==2;print("FINISHED",a,flush=True)
-                replay=await(await s.get(url+"api/match/"+a["past"][0]["id"])).json();assert not replay["live"] and len(replay["frames"])>1;print("REPLAY",len(replay["frames"]),flush=True)
+                replay=await(await s.get(url+"api/match/"+a["past"][0]["id"])).json();assert not replay["live"] and len(replay["frames"])>1;assert replay["score"]==a["past"][0]["score"]==replay["frames"][-1]["score"];print("REPLAY",len(replay["frames"]),flush=True)
         finally:
             for p in players:
                 if p.poll() is None:p.terminate()

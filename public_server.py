@@ -70,7 +70,9 @@ class Match:
                 if k%20==0 or done:
                     f=d[0][3]
                     if not frame_ok(f) or f!=d[1][3]:await self.finish(reason="frame disagreement");return
-                    if len(self.frames)<MAX_FRAMES:self.frames.append({"t":k/200,"score":score,"robots":f["robots"],"flag":f["flag"]})
+                    entry={"t":k/200,"score":score,"robots":f["robots"],"flag":f["flag"]}
+                    if len(self.frames)<MAX_FRAMES:self.frames.append(entry)
+                    elif done:self.frames[-1]=entry
                 if done:await self.finish(score)
         else:raise ValueError("unknown packet")
 async def play(req):
@@ -113,10 +115,10 @@ async def replay(req):
     i=req.match_info["id"]
     if not re.fullmatch("[0-9a-f]{16}",i):raise web.HTTPNotFound()
     if i in LIVE:
-        m=LIVE[i];return web.json_response({"live":True,"frames":m.frames[-10:]})
-    row=DB.execute("SELECT frames FROM matches WHERE id=?",(i,)).fetchone()
+        m=LIVE[i];return web.json_response({"live":True,"frames":m.frames[-10:],"score":m.score})
+    row=DB.execute("SELECT frames,score FROM matches WHERE id=?",(i,)).fetchone()
     if not row:raise web.HTTPNotFound()
-    return web.json_response({"live":False,"frames":json.loads(row[0])})
+    return web.json_response({"live":False,"frames":json.loads(row[0]),"score":json.loads(row[1])})
 async def index(req):return web.FileResponse(ROOT/"public"/"index.html")
 async def download(req):
     f=ROOT/"public"/"MechaLab-windows.zip"

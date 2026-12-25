@@ -41,9 +41,9 @@ def arena_xml():
     return ET.tostring(r,encoding='unicode')
 
 class Duel:
-    def __init__(self, names=('optimized','baseline'),seed=42,duration=60):
+    def __init__(self, names=('optimized','baseline'),seed=42,duration=60,fixed_params=None):
         self.m=mj.MjModel.from_xml_string(arena_xml());self.d=mj.MjData(self.m)
-        self.names=names;self.pg=[params(n) for n in names]; self.seed=seed;self.duration=duration
+        self.names=names;self.pg=[params(n) for n in names] if fixed_params is None else [np.array(v,dtype=float) for v in fixed_params]; self.seed=seed;self.duration=duration
         self.body=[mj.mj_name2id(self.m,mj.mjtObj.mjOBJ_BODY,f'r{i}_robot') for i in range(2)]
         self.pole=mj.mj_name2id(self.m,mj.mjtObj.mjOBJ_GEOM,'flag_pole');self.cloth=mj.mj_name2id(self.m,mj.mjtObj.mjOBJ_GEOM,'flag_cloth')
         self.geoms=[[g for g in range(self.m.ngeom) if self.m.body_rootid[self.m.geom_bodyid[g]]==self.body[i]] for i in range(2)]

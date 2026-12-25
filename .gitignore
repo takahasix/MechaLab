@@ -22,3 +22,7 @@ test_exe_tmp.py
 !/web/package.json
 !/web/package-lock.json
 !/web/THREE-LICENSE.txt
+
+!/AGENTS.md
+!/watchdog.ps1
+!/test_spectator.py

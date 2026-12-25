@@ -7,6 +7,8 @@ from duel_lockstep import digest,validate_action
 import mujoco as mj
 PROTOCOL="mujoco-4.2.0-buffered-v1"
 DEFAULT="https://takahasix.ooguy.com/mechalab/"
+# Pinned protocol defaults. Local gait.json training must not change rated physics.
+OFFICIAL_GAIT=[0.30091534011488186, 0.12061806752345942, 2.82758465163717, 0.38514499915186756, 0.14877684831322716, 0.5598678096516485, 45.01727958256103, 1.187293642782001, 1.4534501973864735, 0.8297509209871038]
 def frame(g):
     bots=[]
     for i in range(2):
@@ -30,7 +32,7 @@ async def player(url,name,token,policy=None,view=False):
             p=await w.receive_json(timeout=120);print("Waiting for opponent...",flush=True)
             p=await w.receive_json(timeout=120)
             if p["type"]!="start":raise RuntimeError(p)
-            slot=p["slot"];g=Duel(("optimized","optimized"),p["seed"],p["duration"])
+            slot=p["slot"];g=Duel(("optimized","optimized"),p["seed"],p["duration"],fixed_params=[OFFICIAL_GAIT,OFFICIAL_GAIT])
             def act():
                 o=g.observe(slot)
                 return validate_action(policy(o) if policy else g.builtin(slot,o))
