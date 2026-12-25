@@ -123,7 +123,7 @@ function finishResult(){
   el.querySelector(".result-outcome").textContent=winner<0?"DRAW":won?"WIN":"LOSE";
   el.querySelector(".result-score").textContent=score[i];
  }
- $("result").hidden=false;$("status").textContent=current==="local-practice"?"FINAL · PRACTICE":"FINAL";$("pause").textContent="Replay";
+ $("result").hidden=false;$("status").textContent=current==="local-practice"?"FINAL · PRACTICE":current?.startsWith("training-")?"TRAINING · EPISODE COMPLETE":"FINAL";$("pause").textContent="Replay";
  if(fallback)return;
  marker.visible=false;controls.enabled=false;
  // Present the actual robot model in an upright opening pose, separate from match physics.
@@ -182,7 +182,7 @@ $("local-replay").onchange=async event=>{
  }catch(e){$("status").textContent="Local replay: "+e.message;}
 };
 function restart(){
- if(live)return;clearResult();idx=0;baseTime=performance.now();playing=true;displayFrame=null;resetCamera();$("pause").textContent="Pause";$("status").textContent=current==="local-practice"?"PRACTICE · LOCAL ONLY":"REPLAY";
+ if(live)return;clearResult();idx=0;baseTime=performance.now();playing=true;displayFrame=null;resetCamera();$("pause").textContent="Pause";$("status").textContent=current==="local-practice"?"PRACTICE · LOCAL ONLY":current?.startsWith("training-")?"TRAINING · RECORDED EPISODE":"REPLAY";
 }
 $("pause").onclick=()=>{if(resultShown){restart();return;}playing=!playing;baseTime=performance.now()-(displayFrame?.t||0)*1000;$("pause").textContent=playing?"Pause":"Resume";};
 $("restart").onclick=restart;
@@ -201,4 +201,43 @@ function animate(now){
  if(!fallback){controls.update();try{composer.render();}catch(e){console.warn("AO fallback",e);ao.enabled=false;renderer.render(scene,camera);$("graphics").textContent="WEBGL • SHADOWS";}}
  requestAnimationFrame(animate);
 }
-refresh();setInterval(refresh,3000);requestAnimationFrame(animate);
+let trainingStatus=null,trainingEpisode=null,trainingPending=false;
+async function trainingRefresh(){
+ try{
+  const r=await fetch("api/training/status",{cache:"no-store"});if(!r.ok)return;
+  const a=await r.json();trainingStatus=a;$("training-panel").hidden=false;
+  $("training-state").textContent=a.state==="training"?"LIVE · "+a.phase.toUpperCase():a.state.toUpperCase();
+  $("training-info").textContent=a.name+" — "+a.method;
+  $("training-bar").style.width=(100*a.candidate/a.total)+"%";
+  const fmt=x=>Number.isFinite(x)?x.toFixed(3):"—";
+  const metrics=$("training-metrics");metrics.replaceChildren();
+  for(const [label,value] of [["Candidates",a.candidate+" / "+a.total],["Simulated episodes",a.episodes],["Baseline fitness",fmt(a.baseline)],["Best fitness",fmt(a.best)]]){
+   const el=document.createElement("span"),b=document.createElement("strong");b.textContent=value;el.append(label+" ",b);metrics.append(el);
+  }
+  if(a.holdout){const h=document.createElement("p");h.textContent="Holdout (12 new seeds) · baseline "+a.holdout.baseline.wins+"W / "+a.holdout.baseline.draws+"D / "+a.holdout.baseline.losses+"L · trained "+a.holdout.trained.wins+"W / "+a.holdout.trained.draws+"D / "+a.holdout.trained.losses+"L";metrics.append(h);}
+  const c=$("training-chart");c.replaceChildren();
+  if(a.history.length){
+   const all=a.history.flatMap(v=>[v.reward,v.best]),lo=Math.min(...all),hi=Math.max(...all),range=Math.max(.01,hi-lo);
+   for(const [key,color] of [["reward","#617c96"],["best","#61e5b5"]]){
+    const path=document.createElementNS("http://www.w3.org/2000/svg","polyline");
+    path.setAttribute("points",a.history.map(v=>((v.candidate-1)/Math.max(1,a.total-1)*590+5)+","+(59-(v[key]-lo)/range*54)).join(" "));
+    path.setAttribute("fill","none");path.setAttribute("stroke",color);path.setAttribute("stroke-width",key==="best"?"2.5":"1.3");c.append(path);
+   }
+  }
+  if(!current&&a.state==="training"&&a.latest_candidate)await watchTraining("latest");
+  else if(current==="training-latest"&&resultShown&&a.state==="training"&&a.latest_candidate!==trainingEpisode?.candidate)await watchTraining("latest");
+ }catch(e){console.warn("training feed",e);}
+}
+async function watchTraining(kind){
+ if(trainingPending)return;trainingPending=true;
+ try{
+  const r=await fetch("api/training/"+kind,{cache:"no-store"});if(!r.ok)return;
+  const a=await r.json();if(!a.frames?.length)return;
+  token++;clearResult();current="training-"+kind;trainingEpisode=a;live=false;frames=a.frames;finalScore=a.score;idx=0;displayFrame=null;playing=true;baseTime=performance.now();matchNames=a.players;
+  $("title").textContent="TRAINING · candidate "+a.candidate+" · seed "+a.seed;
+  $("blue-name").textContent=matchNames[0];$("orange-name").textContent=matchNames[1];$("status").textContent="TRAINING · RECORDED EPISODE";$("pause").textContent="Pause";resetCamera();
+ }catch(e){$("status").textContent="Training episode unavailable";}finally{trainingPending=false;}
+}
+$("training-watch").onclick=()=>watchTraining("latest");$("training-best").onclick=()=>watchTraining("best");
+
+trainingRefresh().finally(refresh);setInterval(refresh,3000);setInterval(trainingRefresh,2000);requestAnimationFrame(animate);

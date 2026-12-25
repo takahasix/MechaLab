@@ -49,3 +49,9 @@ python online_player.py --name MyRobot --policy example_policy.py --headless
 The practice command uses the same simulator, starting configuration, 100 ms input lead and control limits as online play. It evaluates locally against the built-in controller. Open the arena page and choose **Open local replay** to watch practice.json without uploading it. The public relay archives only agreed rated matches. Training progress and live practice broadcasting are not yet implemented; the proposed opt-in spectator telemetry is separate from rated results.
 
 **Important:** do not modify official arena physics, starting state or protocol when entering a rated match. The online gait defaults are pinned independently of your local training file. Your own learned policy can return 12 joint torques; train on your own machine. The relay never runs your Python or model.
+
+
+## Public training demonstration
+Run `python train_public.py --candidates 200 --duration 24` on the host PC to evolve four steering parameters against the built-in robot. This uses the same simulated flag sport and 100 ms input lead as practice; each candidate is evaluated on three fixed training seeds, and the chosen parameters and the unmodified baseline are independently tested on 12 unseen seeds each. The score-difference-based fitness includes small progress and fall terms. This is local evolutionary optimization, not a neural-RL demonstration.
+
+By default the trainer writes bounded JSON snapshots atomically into server_data. The read-only public API serves status, latest sampled episode and best sampled episode; no external code upload or server-run policy. The browser polls actual progress and displays recorded episodes at real-time speed, distinct from live ranked matches. It does not count training toward Elo. Private data, weights and logs are not published. For a private run specify `--out <another-local-folder>`. User-hosted telemetry upload is not yet implemented.

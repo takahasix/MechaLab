@@ -119,11 +119,22 @@ async def replay(req):
     row=DB.execute("SELECT frames,score FROM matches WHERE id=?",(i,)).fetchone()
     if not row:raise web.HTTPNotFound()
     return web.json_response({"live":False,"frames":json.loads(row[0]),"score":json.loads(row[1])})
+async def training(req):
+    # Read-only, fixed file names. No arbitrary file access or public code execution.
+    name={"status":"training_status.json","latest":"training_preview.json","best":"training_best.json"}.get(req.match_info["kind"])
+    if name is None:raise web.HTTPNotFound()
+    f=DATA/name
+    try:
+        if f.stat().st_size>4_000_000:raise web.HTTPRequestEntityTooLarge(max_size=4_000_000,actual_size=f.stat().st_size)
+        value=json.loads(f.read_text(encoding="utf-8"))
+        if name=="training_status.json" and value.get("state")=="training" and time.time()-value.get("updated",0)>90:value["state"]="stale"
+        return web.json_response(value,headers={"Cache-Control":"no-store"})
+    except (OSError,ValueError):raise web.HTTPNotFound()
 async def index(req):return web.FileResponse(ROOT/"public"/"index.html")
 async def download(req):
     f=ROOT/"public"/"MechaLab-windows.zip"
     if not f.is_file():raise web.HTTPNotFound()
     return web.FileResponse(f,headers={"Content-Disposition":"attachment; filename=MechaLab-windows.zip"})
 def app():
-    a=web.Application(client_max_size=8192);a.router.add_get("/",index);a.router.add_get("/play",play);a.router.add_get("/api/arena",listing);a.router.add_get("/api/match/{id}",replay);a.router.add_get("/download",download);return a
+    a=web.Application(client_max_size=8192);a.router.add_get("/",index);a.router.add_get("/play",play);a.router.add_get("/api/arena",listing);a.router.add_get("/api/training/{kind}",training);a.router.add_get("/api/match/{id}",replay);a.router.add_get("/download",download);return a
 if __name__=="__main__":web.run_app(app(),host="127.0.0.1",port=int(os.environ.get("MECHALAB_PORT","8767")),access_log=None)
