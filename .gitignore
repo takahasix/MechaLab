@@ -1,0 +1,17 @@
+# Runtime/build artifacts (never publish identities, logs, databases or virtual environments).
+*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/requirements.txt
+!/*.py
+!/*.bat
+!/creature.xml
+!/gait.json
+!/models/
+!/models/*.json
+!/public/
+!/public/index.html
+!/test_public.py
+patch_*.py
+test_exe_tmp.py
